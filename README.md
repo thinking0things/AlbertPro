@@ -1,4 +1,17 @@
-# AlbertPro — a quadruped that learns to walk in simulation and walks on real hardware
+<div align="center">
+
+# AlbertPro
+
+**A 14 cm quadruped that learns to walk in MuJoCo — and walks on an ESP32.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-8a2be2.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.10-3776ab.svg)
+![MuJoCo](https://img.shields.io/badge/MuJoCo-3.x-ff6a00.svg)
+![Platform](https://img.shields.io/badge/target-ESP32-4b9fd5.svg)
+
+<img src="docs/hero_day.png" width="100%" alt="Albert walking on concrete, rendered in MuJoCo">
+
+</div>
 
 Albert is a small 4-legged robot (14 × 11 × 2 cm body, 8 servos). This repo holds the
 whole sim2real loop: a PPO policy trained in MuJoCo, exported as a plain C header, and
@@ -9,19 +22,43 @@ MuJoCo + PPO  ──►  policy.h / trajectory.h  ──►  ESP32 + PCA9685  �
    (RL/)              (auto-generated)              (ESP32/)
 ```
 
-<p align="center">
-  <img src="RL/trajectories/one_cycle_plot.png" width="640" alt="One gait cycle, 8 joints">
-</p>
+## It walks
 
-## Videos
+<div align="center">
+<img src="docs/gait.gif" width="70%" alt="Learned trot, side view">
+</div>
 
-Rendered with the cinematic pass in `AllLegs_parallel.ipynb` (1080p60):
+The learned gait, one full cycle — the policy runs at 100 Hz and the body advances at
+~0.25 m/s:
 
-| | |
-|---|---|
-| [`RL/movies/albert_day.mp4`](RL/movies/albert_day.mp4) | daylight look — concrete floor, sun + sky fill |
-| [`RL/movies/albert_night.mp4`](RL/movies/albert_night.mp4) | night look — dark studio, glossy grid floor |
-| [`RL/movies/albert_learning.mp4`](RL/movies/albert_learning.mp4) | same shot across training checkpoints — the policy learning to walk |
+<img src="docs/gait_strip.png" width="100%" alt="Four phases of the gait cycle">
+
+## It learns
+
+Same camera, same 8-second episode, four checkpoints from the same training run —
+round 49 flails, round 249 shuffles forward, by round 849 it is trotting:
+
+<div align="center">
+<img src="docs/learn.gif" width="70%" alt="Policy at rounds 49, 249, 849 and 2499">
+</div>
+
+| | | |
+|---|---|---|
+| round 49 | round 249 | round 849 → 2499 |
+| +0.01 m | +0.18 m | +0.53 m per 8 s episode |
+
+<div align="center">
+<img src="RL/plots/parallel_ppo_results.png" width="85%" alt="Training curves: distance, reward, value loss, policy loss">
+</div>
+
+Full-resolution 1080p60 renders live in [`RL/movies/`](RL/movies):
+[`albert_day.mp4`](RL/movies/albert_day.mp4) ·
+[`albert_night.mp4`](RL/movies/albert_night.mp4) ·
+[`albert_learning.mp4`](RL/movies/albert_learning.mp4)
+
+<div align="center">
+<img src="docs/hero_night.png" width="100%" alt="Night look: dark studio, glossy grid floor">
+</div>
 
 ## Robot
 
@@ -42,15 +79,15 @@ construction instead of by reward shaping.
 ```
 State  (24): joint pos (8) + joint vel (8) + delta (8)
 Action  (8): ΔΔθ  →  delta  →  joint targets
-Policy:      24 → ReLU(64) → tanh(8)      ~8 KB of float32
+Policy:      24 → ReLU(64) → tanh(8)      2120 floats, 8.3 KB
 Control:     100 Hz (10 ms), 5 physics substeps at 2 ms
 ```
 
 | Notebook | What it does |
 |---|---|
-| `AllLegs_def.ipynb` | reference implementation — sequential PPO training |
-| `AllLegs_parallel.ipynb` | same algorithm, 4 MuJoCo worker processes (~4× faster) + cinematic renderer |
-| `AllLegs_curriculum.ipynb` | curriculum variant |
+| [`AllLegs_parallel.ipynb`](RL/AllLegs_parallel.ipynb) | 4 MuJoCo worker processes (~4× faster) + the cinematic renderer |
+| [`AllLegs_def.ipynb`](RL/AllLegs_def.ipynb) | reference implementation — sequential PPO |
+| [`AllLegs_curriculum.ipynb`](RL/AllLegs_curriculum.ipynb) | curriculum variant |
 
 Reward: forward-velocity tracking (target 0.25 m/s) + alive bonus + yaw penalty,
 with regularisation on actions, delta magnitude, joint velocity and joint-limit excursion.
@@ -63,11 +100,11 @@ jupyter notebook AllLegs_parallel.ipynb
 ```
 
 Training writes checkpoints to `models/`, curves to `plots/`, videos to `movies/`
-(all but the best model and the showcase videos are gitignored — they are big).
+(all but the best model and the showcase renders are gitignored — they are big).
 
 ### Cinematic renderer
 
-`AllLegs_parallel.ipynb` can re-render any checkpoint as finished footage:
+Any checkpoint can be re-rendered as finished footage:
 
 ```python
 render_cinematic('movies/albert_day.mp4',   weights=best_w, look='day')
@@ -79,21 +116,22 @@ render_progress_montage('movies/albert_learning.mp4', look='day', n_clips=8)
 It generates `dog_cinematic_<look>.xml` from `dog.xml` — **visuals only**, bodies /
 joints / actuators are byte-identical, so the physics you film is the physics you trained.
 On top: a 4-shot camera choreography with a damped follow cam, motion blur from
-control-rate→fps resampling, and a bloom + vignette grade.
+control-rate→fps resampling, and a bloom + vignette grade. Two looks — `day` (blue sky,
+procedural concrete slabs) and `night` (dark studio, glossy cyan grid).
 
 ## `ESP32/` — running it on the robot
 
 The trained policy is exported two ways:
 
-- **`policy.h`** — the network weights as C arrays (`24→64→8`), for running the policy
-  on-device at 100 Hz.
+- **`policy.h`** — the network weights as C arrays plus a self-contained
+  `policy_step(state, ctrl, delta)`, for running the policy on-device at 100 Hz.
 - **`trajectory.h`** — one gait cycle baked to a fixed-point table
   (`angle_rad = OFFSET[j] + traj[step][j] / 10000.0`), for open-loop playback.
 
 | Sketch | What it does |
 |---|---|
-| `Albert_AML_traj/` | plays back one exported gait cycle |
-| `Albert_AML_meta/` | four gaits (forward / back / left / right), switched over Bluetooth |
+| [`Albert_AML_traj/`](ESP32/Albert_AML_traj) | plays back one exported gait cycle |
+| [`Albert_AML_meta/`](ESP32/Albert_AML_meta) | four gaits (forward / back / left / right), switched over Bluetooth |
 
 Both use `Adafruit_PWMServoDriver` (PCA9685) and `BluetoothSerial`. Send a single
 character over BT or USB serial: `f` forward, `b` back, `l` left, `r` right, `s` stop.
@@ -106,7 +144,7 @@ signs so left and right legs mirror correctly.
 
 1. Arduino IDE → board **ESP32 Dev Module**.
 2. Install libraries: `Adafruit PWM Servo Driver Library`, `Adafruit BusIO`.
-3. Copy the freshly exported header over the one in the sketch folder
+3. Copy the freshly exported header into the sketch folder
    (`RL/export/trajectory.h` → `ESP32/Albert_AML_traj/trajectory.h`).
 4. Upload, power the servo rail separately from the ESP32, pair over Bluetooth.
 
@@ -128,8 +166,10 @@ ESP32/
   Albert_AML_traj/         single-gait playback sketch
   Albert_AML_meta/         four-gait sketch, Bluetooth switching
   trajectory.h             latest exported gait
+docs/                      images used by this README
 ```
 
 ## License
 
-No license file yet — all rights reserved until one is added.
+[MIT](LICENSE) — free to use, modify and redistribute, including commercially,
+as long as the copyright notice and licence text travel with it.
