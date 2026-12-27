@@ -33,6 +33,8 @@ The learned gait, one full cycle — the policy runs at 100 Hz and the body adva
 
 <img src="docs/gait_strip.png" width="100%" alt="Four phases of the gait cycle">
 
+**[Drive Albert in your browser](https://abdumutalipabay0.github.io/itwalks/robots/friends/albert/)** with the arrow keys, and throw balls at him.
+
 ## It learns
 
 Same camera, same 8-second episode, four checkpoints from the same training run —
